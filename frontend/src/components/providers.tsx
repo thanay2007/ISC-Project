@@ -12,7 +12,7 @@ type ClerkState = {
   configUnavailable?: boolean;
   retryConfig?: () => void;
   sessionId?: string | null;
-  signOut?: () => Promise<void>;
+  signOut?: (redirectUrl: string) => Promise<void>;
 };
 const ClerkStateContext = createContext<ClerkState>({ configured: false, ready: false });
 export const useClerkState = () => useContext(ClerkStateContext);
@@ -26,7 +26,7 @@ function ClerkSession({ children }: { children: ReactNode }) {
   const { isLoaded, sessionId } = useAuth();
   const clerk = useClerk();
   return <ClerkStateContext.Provider value={{ configured: true, ready: isLoaded, sessionId,
-    signOut: sessionId ? () => clerk.signOut() : undefined }}>
+    signOut: sessionId ? redirectUrl => clerk.signOut({ redirectUrl }) : undefined }}>
     <WorkspaceQueries key={sessionId || "guest"}>{children}</WorkspaceQueries>
   </ClerkStateContext.Provider>;
 }

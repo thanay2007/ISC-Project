@@ -4,6 +4,8 @@
 
 Open **Sign in** and choose Google or Apple when Clerk is configured. The first verified sign-in creates a verifier account unless its email matches the configured administrator email. A previously linked Google account keeps its workspace when Clerk supplies the same verified Google identity and primary email. Local password accounts are available with Clerk disabled. The built-in **Admin sign in** form is available on localhost.
 
+To use another Gmail address, select **Switch account** in the sidebar, then **Continue with Google**. Choose the address or select **Use another account** on Google's account chooser. Each account has its own analysis history and reports.
+
 | Role | Workspace access |
 | --- | --- |
 | Guest | Run demo scenarios when enabled and inspect the results in an isolated workspace. The guest session expires after 30 days. |

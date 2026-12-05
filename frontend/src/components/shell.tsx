@@ -34,7 +34,8 @@ const titles: Record<string, string> = {
 
 export function useUser(enabled = true) {
   const { ready, sessionId } = useClerkState();
-  return useQuery({ queryKey: ["me", sessionId], queryFn: () => api<User>("/auth/guest", {}), enabled: enabled && ready });
+  return useQuery({ queryKey: ["me", sessionId], queryFn: () => sessionId ? api<User>("/auth/me") : api<User>("/auth/guest", {}),
+    enabled: enabled && ready });
 }
 
 function AccountActions({ user, route }: { user?: User; route: string }) {
@@ -46,20 +47,26 @@ function AccountActions({ user, route }: { user?: User; route: string }) {
   const [busy, setBusy] = useState(false);
   const query = params.toString();
   const signIn = "/login?next=" + encodeURIComponent(route + (query ? "?" + query : ""));
-  async function signOut() {
+  async function signOut(switchAccount = false) {
+    const destination = switchAccount ? "/login" : "/";
+    setError(null);
     setBusy(true);
     try {
       await api("/auth/logout", {});
-      cache.clear();
-      if (clerk.signOut) await clerk.signOut();
-      else router.push("/");
+      if (clerk.signOut) await clerk.signOut(destination);
+      else {
+        cache.clear();
+        router.push(destination);
+      }
     } catch (failure) {
       setError(failure);
       setBusy(false);
     }
   }
-  return <div className="sidebar-account">{user && user.role !== "guest" ? <>
-    <b>{user.name}</b><Button variant="ghost" size="sm" disabled={busy} onClick={signOut}>Sign out</Button><ErrorBox error={error} />
+  return <div className="sidebar-account">{clerk.signOut || (user && user.role !== "guest") ? <>
+    {user && user.role !== "guest" && <b>{user.name}</b>}
+    {clerk.signOut && <Button variant="ghost" size="sm" disabled={busy} onClick={() => signOut(true)}>Switch account</Button>}
+    <Button variant="ghost" size="sm" disabled={busy} onClick={() => signOut()}>Sign out</Button><ErrorBox error={error} />
   </> : <Button size="sm" asChild><Link href={signIn}><LogIn size={15} /> Sign in</Link></Button>}</div>;
 }
 

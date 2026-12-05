@@ -4,6 +4,7 @@ from base64 import urlsafe_b64encode
 from dataclasses import replace
 from io import BytesIO
 from secrets import token_bytes, token_urlsafe
+from threading import Event
 
 import cv2
 import numpy as np
@@ -14,6 +15,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import ValidationError
 from reportlab.pdfgen import canvas
+from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
 
 from backend.verifex import gemini_service, groq_service
 from backend.verifex.analysis_orchestrator import assessment_for, outcome_for
@@ -267,6 +270,43 @@ def test_upload_checks_image_bytes_and_accepts_still_webp(client):
                            headers=headers)
     assert response.status_code == 422
     assert "multiple frames" in response.json()["detail"]
+
+
+def test_jpeg_analysis_recovers_after_a_database_outage(client):
+    signup(client, "jpeg-upload")
+    image = BytesIO()
+    Image.new("RGB", (300, 200), "white").save(image, "JPEG")
+    files = {"file": ("cert.jpeg", image.getvalue(), "image/jpeg")}
+    outage = Event()
+    outage.set()
+    worker_reached_outage = Event()
+    analyzer = client.app.state.analyzer
+
+    def interrupt_queries(_conn, _cursor, statement, _parameters, _context, _executemany):
+        if not outage.is_set():
+            return
+        if statement.startswith("SELECT analyses.id \nFROM analyses"):
+            worker_reached_outage.set()
+        elif not statement.startswith("INSERT INTO analyses"):
+            return
+        raise OperationalError(None, None, RuntimeError("connection interrupted"))
+
+    engine = client.app.state.sessions.kw["bind"]
+    event.listen(engine, "before_cursor_execute", interrupt_queries)
+    try:
+        analyzer.wake.set()
+        assert worker_reached_outage.wait(5)
+        response = client.post("/api/analyses", files=files, headers=WRITE)
+        assert response.status_code == 503, response.text
+        assert "could not reach its database" in response.json()["detail"]
+    finally:
+        outage.clear()
+        event.remove(engine, "before_cursor_execute", interrupt_queries)
+
+    retry = client.post("/api/analyses", files=files, headers=WRITE)
+    assert retry.status_code == 202, retry.text
+    assert retry.json()["mime"] == "image/jpeg"
+    assert finished(client, retry.json()["id"])["result"]["page_count"] == 1
 
 
 def test_utility_bill_analysis_uses_both_providers_automatically(client, monkeypatch):

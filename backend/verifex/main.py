@@ -25,7 +25,7 @@ from .analysis_orchestrator import (
 from .config import ROOT, Settings
 from .crypto_service import Vault, fingerprint, qr_png, verify
 from backend.app.services.custom_forgery_model import CustomForgeryModel
-from .db import Analysis, Certificate, Event, Session, User, connect, identifier, now, timestamp
+from .db import DATABASE_UNAVAILABLE, Analysis, Certificate, Event, Session, User, connect, identifier, now, timestamp
 from .documents import MAX_BYTES, decode, png, read_upload, safe_name, upload_document
 from .issuance import demo_pdf, integrity, register
 from .migrate import upgrade
@@ -219,6 +219,14 @@ def create_app(settings: Settings | None = None):
     async def validation_error(_request, exc):
         details = ", ".join(".".join(str(part) for part in issue["loc"] if part != "body") for issue in exc.errors()[:5])
         return JSONResponse({"detail": f"Check the submitted values ({details})."}, status_code=422)
+
+    async def database_unavailable(request, exc):
+        LOG.warning("Database unavailable during %s %s (%s)", request.method, getattr(request.scope.get("route"), "path", "request"),
+                    type(exc).__name__)
+        return JSONResponse({"detail": "VERIFEX could not reach its database. Try again in a moment."}, status_code=503)
+
+    for error in DATABASE_UNAVAILABLE:
+        app.add_exception_handler(error, database_unavailable)
 
     @app.middleware("http")
     async def security_headers(request, call_next):
