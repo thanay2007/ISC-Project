@@ -10,7 +10,9 @@ from fastapi.testclient import TestClient
 
 from backend.tests.test_verifex import WRITE, settings
 from backend.verifex import clerk_auth
+from backend.verifex.db import User
 from backend.verifex.main import create_app
+from backend.verifex.security import DUMMY
 
 
 def test_clerk_signup_and_api_permissions(settings, monkeypatch):
@@ -25,7 +27,12 @@ def test_clerk_signup_and_api_permissions(settings, monkeypatch):
 
     def profile(_settings, subject):
         profiles.append(subject)
-        email = "owner@example.test" if subject == "user_owner" else "reader@example.test"
+        email = {"user_owner": "owner@example.test", "user_parallel": "second@example.test"}.get(subject, "reader@example.test")
+        if subject == "user_parallel":
+            # Simulate a second callback provisioning this user while the first loads their profile.
+            with client.app.state.sessions.begin() as db:
+                db.add(User(id="concurrent-account", clerk_subject=subject, email=email, name="Second account",
+                            password=DUMMY, role="verifier"))
         status = "unverified" if subject == "user_unverified" else "verified"
         return {"primary_email_address_id": "email_1", "first_name": "Example",
                 "email_addresses": [{"id": "email_1", "email_address": email, "verification": {"status": status}}]}
@@ -52,13 +59,18 @@ def test_clerk_signup_and_api_permissions(settings, monkeypatch):
         client.cookies.set("__session", token("user_unverified"))
         assert client.get("/api/auth/me").status_code == 403
         client.cookies.set("__session", token("user_reader"))
-        reader = client.post("/api/auth/guest", headers=WRITE, json={}).json()
+        reader = client.get("/api/auth/me").json()
         assert reader["role"] == "verifier"
-        assert client.get("/api/auth/me").json()["id"] == reader["id"]
+        assert client.post("/api/auth/guest", headers=WRITE, json={}).json()["id"] == reader["id"]
         assert profiles.count("user_reader") == 1
         assert client.get("/api/admin/users").status_code == 403
         job = client.post("/api/demo/unknown", headers=WRITE, json={"external_ai": False}).json()["id"]
         assert client.get(f"/api/analyses/{job}/events").status_code == 200
+
+        client.cookies.set("__session", token("user_parallel", sid="sess_second"))
+        assert client.get("/api/auth/me").json()["id"] == "concurrent-account"
+        assert client.get("/api/analyses").json() == []
+        assert client.get(f"/api/analyses/{job}").status_code == 403
 
         client.cookies.set("__session", token("user_collision"))
         assert client.get("/api/auth/me").status_code == 409

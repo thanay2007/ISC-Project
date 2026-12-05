@@ -12,10 +12,15 @@ export async function api<T>(path: string, data?: FormData | object): Promise<T>
     method: data === undefined ? "GET" : "POST", headers,
     body: data === undefined ? undefined : data instanceof FormData ? data : JSON.stringify(data),
     cache: "no-store",
+  }).catch(() => {
+    throw new ApiError(503, "Could not connect to the VERIFEX API. Check your connection and try again.");
   });
   if (!res.ok) {
     const details = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, typeof details.detail === "string" ? details.detail : "The service returned HTTP " + res.status + ".");
+    const fallback = res.status >= 500
+      ? "The VERIFEX API could not complete the request. Try again. If it keeps failing, check the API server log."
+      : "The service returned HTTP " + res.status + ".";
+    throw new ApiError(res.status, typeof details?.detail === "string" ? details.detail : fallback);
   }
   return res.json();
 }

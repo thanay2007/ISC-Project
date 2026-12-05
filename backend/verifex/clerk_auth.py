@@ -73,6 +73,9 @@ def resolve_user(settings, vault, db, subject, unusable_password):
                   if account.get("provider") in {"google", "oauth_google"}
                   and (account.get("verification") or {}).get("status") == "verified"}
     user = db.scalar(select(User).where(User.email == email))
+    if user and user.clerk_subject == subject:
+        # Another request may have provisioned this account while we loaded the Clerk profile.
+        return user
     if user and (user.clerk_subject or not (user.google_subject and user.google_subject in google_ids)):
         raise HTTPException(409, "This email already belongs to a VERIFEX account. Contact your administrator to link it.")
     if user is None:

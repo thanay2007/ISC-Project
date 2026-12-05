@@ -4,8 +4,10 @@ from uuid import uuid4
 
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, LargeBinary, String, Text, create_engine, event
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy.exc import ArgumentError, OperationalError, TimeoutError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+DATABASE_UNAVAILABLE = (OperationalError, TimeoutError)
 
 
 def now() -> datetime:
@@ -116,7 +118,7 @@ def connect(url: str):
     sqlite = parsed.get_backend_name() == "sqlite"
     if sqlite and parsed.database and parsed.database != ":memory:":
         Path(parsed.database).resolve().parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(parsed, pool_pre_ping=True)
+    engine = create_engine(parsed, pool_pre_ping=True, hide_parameters=True)
     if sqlite:
         @event.listens_for(engine, "connect")
         def configure_sqlite(connection, _):

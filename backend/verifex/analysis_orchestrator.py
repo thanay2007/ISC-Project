@@ -8,7 +8,7 @@ from sqlalchemy.orm import defer
 
 from . import gemini_service, groq_service
 from .crypto_service import canonical, fingerprint
-from .db import Analysis, Certificate, Event, now, timestamp
+from .db import DATABASE_UNAVAILABLE, Analysis, Certificate, Event, now, timestamp
 from .documents import decode, png
 from .issuance import integrity, matching_record
 from .ocr_service import field_agreement, fields_for
@@ -157,16 +157,29 @@ class Analyzer:
         self.thread.join()
 
     def _loop(self):
+        failed_job = None
+        database_unavailable = False
         while not self.stopping.is_set():
-            with self.sessions() as db:
-                job = db.scalar(select(Analysis.id).where(Analysis.stage == "queued")
-                                .order_by(Analysis.created_at, Analysis.id).limit(1))
+            try:
+                if failed_job is not None:
+                    self._stage(failed_job, "failed")
+                    failed_job = None
+                with self.sessions() as db:
+                    job = db.scalar(select(Analysis.id).where(Analysis.stage == "queued")
+                                    .order_by(Analysis.created_at, Analysis.id).limit(1))
+            except DATABASE_UNAVAILABLE:
+                if not database_unavailable:
+                    LOG.warning("Analysis worker is waiting for the database to reconnect")
+                database_unavailable = True
+                self.stopping.wait(1)
+                continue
+            database_unavailable = False
             if job:
                 try:
                     self.run(job)
                 except Exception:
                     LOG.exception("Analysis %s failed", job)
-                    self._stage(job, "failed")
+                    failed_job = job
                 continue
             self.wake.wait(1)
             self.wake.clear()
@@ -174,7 +187,7 @@ class Analyzer:
     def _stage(self, job, stage, preview=None):
         with self.sessions.begin() as db:
             row = db.get(Analysis, job, options=[defer(Analysis.source), defer(Analysis.report)])
-            if row is None:
+            if row is None or row.stage in TERMINAL:
                 return False
             row.stage = stage
             row.progress = row.progress + [progress(stage, now())]

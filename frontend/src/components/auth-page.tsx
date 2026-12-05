@@ -32,6 +32,8 @@ function ClerkForm() {
     <SignIn
       routing="hash"
       withSignUp
+      oauthFlow="redirect"
+      oidcPrompt="select_account"
       forceRedirectUrl={target}
       signUpForceRedirectUrl={target}
       appearance={{ elements: { footerAction__signUp: { display: "none" } } }}
